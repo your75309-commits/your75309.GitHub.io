@@ -1,0 +1,123 @@
+<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Neon Karaoke ปาร์ตี้ปีใหม่</title>
+<link href="https://fonts.googleapis.com/css2?family=Mitr:wght@300;500&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;min-height:100vh;background:radial-gradient(at 15% 0,#4b1178,transparent 60%),radial-gradient(at 100% 80%,#06405f,transparent 55%),#14062e;color:#fff;font:300 16px/1.6 Mitr,sans-serif;padding:16px}
+h1{font-weight:500;font-size:clamp(2rem,6vw,3.5rem);margin:0 0 12px;text-align:center;text-shadow:0 0 6px #fff,0 0 18px #ff3dbb,0 0 42px #ff3dbb}
+h2{font-weight:500;color:#34e7ff;margin:8px 0}
+main{max-width:1300px;margin:auto}.box{max-width:420px;margin:0 auto 16px}
+input,button{font:inherit;border-radius:12px;padding:10px 14px;border:2px solid #34e7ff;background:#0d0322;color:#fff}
+input{width:100%;margin:4px 0}button{cursor:pointer;border-color:#ff3dbb;margin:4px 2px;box-shadow:0 0 10px #ff3dbb66}
+button.go{background:#ff3dbb;color:#14062e;font-weight:500}:focus-visible{outline:3px solid #d8ff3e}
+.grid{display:grid;gap:18px}@media(min-width:900px){.host .grid{grid-template-columns:2.4fr 1fr}}
+.screen{aspect-ratio:16/9;border:3px solid #34e7ff;border-radius:16px;overflow:hidden;box-shadow:0 0 28px #34e7ff88;background:#000}
+.screen iframe,#player{width:100%;height:100%}
+#qr{background:#fff;padding:10px;width:max-content;margin:auto;border-radius:12px}
+li{margin:8px 0;overflow-wrap:anywhere}li small{display:block;color:#d8ff3e}li button{padding:2px 10px}
+#msg{position:fixed;bottom:16px;left:16px;right:16px;text-align:center;background:#d8ff3e;color:#14062e;padding:8px;border-radius:12px}
+footer{text-align:center;margin:32px 0 60px;font-size:.85rem}a{color:#34e7ff}
+</style></head><body><main>
+<h1>Neon Karaoke</h1>
+<section id="home" class="box">
+  <h2>เปิดห้องปาร์ตี้ปีใหม่</h2>
+  <input id="pw" type="password" placeholder="ตั้งรหัสผู้ดูแล (4 ตัวขึ้นไป)">
+  <button class="go" id="create">สร้างห้อง (ใช้บนจอหลัก)</button>
+</section>
+<section id="room" hidden>
+  <div class="grid">
+    <div id="stage">
+      <div class="screen"><div id="player"></div></div>
+      <button class="go" id="start">เริ่มเล่นและเปิดเสียง</button>
+    </div>
+    <div>
+      <div id="invite"><div id="qr"></div><p style="text-align:center">สแกนเพื่อต่อคิว ห้อง <b id="code"></b><br><a id="link" target="_blank">เปิดลิงก์เชิญ</a></p></div>
+      <form id="add">
+        <input id="name" maxlength="24" placeholder="ชื่อเล่น (ไม่ใส่ก็ได้)">
+        <input id="url" inputmode="url" placeholder="วางลิงก์ YouTube ที่นี่" required>
+        <button class="go">ต่อคิวเพลง</button>
+      </form>
+      <h2>กำลังเล่น</h2><p id="now"></p>
+      <h2>คิวถัดไป</h2><ol id="queue"></ol>
+      <div id="controls" hidden>
+        <h2>จัดการห้อง</h2>
+        <button id="pause"></button><button id="skip">ข้ามเพลง</button><button id="lock"></button>
+        <button id="limit"></button><button id="clear">ล้างคิว</button><button id="close">ปิดห้อง</button>
+      </div>
+      <button id="login">เข้าโหมดผู้ดูแล</button>
+    </div>
+  </div>
+</section>
+<p id="msg" role="status" hidden></p>
+<footer>ได้แรงบันดาลใจจากโปรเจกต์ <a href="https://github.com/Tonwalter888/WaterMusic" target="_blank" rel="noopener">WaterMusic โดย Tonwalter888</a> (GPL-3.0)</footer>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+const $=id=>document.getElementById(id), q=new URLSearchParams(location.search);
+const room=q.get('r'), host=q.has('host');
+const get=k=>{try{return localStorage.getItem(k)}catch{return null}}, set=(k,v)=>{try{localStorage.setItem(k,v)}catch{}};
+const user=get('uid')||Math.random().toString(36).slice(2)+Date.now(); set('uid',user);
+let token=get('t:'+room), state, player, ready=false, started=false, loaded, timer;
+function say(t){$('msg').textContent=t;$('msg').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('msg').hidden=true,3500)}
+async function api(a,data={}){
+  try{
+    const res=await fetch('/api/'+a,{method:'POST',body:JSON.stringify({room,token,user,...data})});
+    const out=await res.json(); if(!res.ok){say(out.error);return null} return out;
+  }catch{say('เชื่อมต่อไม่ได้ ลองอีกครั้ง');return null}
+}
+$('create').onclick=async()=>{const o=await api('create',{password:$('pw').value});if(o){set('t:'+o.code,o.token);location.search='?r='+o.code+'&host'}};
+function sync(){
+  if(!ready||!started)return;
+  const n=state.now;
+  if((n&&n.key)!==loaded){loaded=n&&n.key;n?player.loadVideoById(n.id):player.stopVideo()}
+  if(n)state.paused?player.pauseVideo():player.playVideo();
+}
+function button(text,fn){const b=document.createElement('button');b.textContent=text;b.onclick=fn;return b}
+function render(){
+  const admin=!!token;
+  $('now').textContent=state.now?`${state.now.title} (${state.now.name})`:'ยังไม่มีเพลง วางลิงก์เพลงแรกได้เลย';
+  $('queue').replaceChildren(...state.queue.map(s=>{
+    const li=document.createElement('li'),who=document.createElement('small');
+    who.textContent='ขอโดย '+s.name; li.append(s.title,who);
+    if(admin)li.append(button('เล่นถัดไป',()=>api('top',{key:s.key})));
+    if(admin||s.user===user)li.append(button('ลบ',()=>api('remove',{key:s.key})));
+    return li;
+  }));
+  $('controls').hidden=!admin; $('login').hidden=admin;
+  $('pause').textContent=state.paused?'เล่นต่อ':'หยุดชั่วคราว';
+  $('lock').textContent=state.locked?'เปิดรับเพลง':'ปิดรับเพลง';
+  $('limit').textContent='จำกัดต่อคน: '+(state.limit||'ไม่จำกัด');
+  sync();
+}
+$('add').onsubmit=async e=>{e.preventDefault();set('name',$('name').value);if(await api('add',{url:$('url').value,name:$('name').value})){$('url').value='';say('ต่อคิวแล้ว')}};
+for(const a of ['pause','lock'])$(a).onclick=()=>api(a);
+$('skip').onclick=()=>state.now&&api('next',{key:state.now.key});
+$('limit').onclick=()=>api('limit',{value:(state.limit+1)%6});
+for(const [a,label] of [['clear','ล้างคิว'],['close','ปิดห้อง']]){
+  let armed=0; // press twice to confirm
+  $(a).onclick=()=>{if(Date.now()-armed<3000){armed=0;api(a)}else{armed=Date.now();say('กดอีกครั้งเพื่อยืนยัน'+label)}};
+}
+$('login').onclick=()=>{
+  const f=document.createElement('form'),i=document.createElement('input');i.type='password';i.placeholder='รหัสผู้ดูแล';
+  f.append(i,button('ยืนยัน'));$('login').after(f);
+  f.onsubmit=async e=>{e.preventDefault();const o=await api('login',{password:i.value});if(o){token=o.token;set('t:'+room,token);f.remove();render()}};
+};
+if(room){
+  $('home').hidden=true;$('room').hidden=false;$('code').textContent=room;$('name').value=get('name')||'';
+  const invite=location.origin+'/?r='+encodeURIComponent(room);$('link').href=invite;
+  if(host){
+    document.body.className='host';
+    if(window.QRCode)new QRCode($('qr'),{text:invite,width:190,height:190});
+    window.onYouTubeIframeAPIReady=()=>{player=new YT.Player('player',{playerVars:{playsinline:1},events:{
+      onReady:()=>{ready=true;if(state)sync()},
+      onStateChange:e=>{if(e.data===0&&loaded)api('next',{key:loaded})},
+      onError:()=>{const k=loaded;say('คลิปนี้เล่นไม่ได้ กำลังข้าม');setTimeout(()=>api('next',{key:k}),2500)}
+    }})};
+    const s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';document.body.append(s);
+    $('start').onclick=()=>{if(!ready)return say('กำลังโหลดเครื่องเล่น ลองอีกครั้ง');started=true;$('start').hidden=true;sync()};
+  }else{$('stage').hidden=true;$('invite').hidden=true}
+  const es=new EventSource('/events?room='+encodeURIComponent(room));
+  es.onmessage=e=>{state=JSON.parse(e.data);render()};
+  es.addEventListener('closed',()=>{es.close();$('room').hidden=true;$('home').hidden=false;say('ห้องนี้ปิดแล้ว')});
+}
+</script></body></html>
